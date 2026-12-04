@@ -20,7 +20,7 @@ and is onboarded autonomously: accounts, SSH keys, repository, runtime, system p
 
 ## Run it
 
-Needs Docker, [uv](https://docs.astral.sh/uv/), and a MongoDB Atlas cluster with Vector Search.
+Needs Docker, [uv](https://docs.astral.sh/uv/), and a MongoDB Atlas cluster with Vector Search (or `docker run -p 27017:27017 mongodb/mongodb-atlas-local` with `MONGODB_URI=mongodb://localhost:27017/?directConnection=true`). `VOYAGE_API_KEY` is optional: without it memory embeds locally by hashing words, which matches errors by wording only.
 
 ```bash
 cp .env.example .env        # fill in MONGODB_URI, ANTHROPIC_API_KEY, VOYAGE_API_KEY and the local Gitea passwords
@@ -55,7 +55,26 @@ When the same fix has helped two or more hires, the agent opens an issue on `acm
 
 Collections: `hires` (lease, container, run), `steps` (unique on hire and step), `events` (ordered by timestamp and sequence; the page streams these over SSE) and `experiences` (vector index on `embedding`, created in code).
 
-## Benchmarks (4 sequential hires)
+## Benchmark: 50 setups and a crash
+
+```bash
+uv run python tests/acceptance/benchmark.py --runs 50     # empties memory in database dayone_benchmark first
+```
+
+It runs `dayone reset` then `dayone start` 50 times on ubuntu, cycling through the five hires, starting from empty memory, and reads every number back from Atlas (`tests/acceptance/atlas.py`). Then it starts one more setup, `kill -9`s it once `t_run_tests` is pending, and times `dayone resume` from launch until it starts new work.
+
+Measured 2026-12-04 against `mongodb/mongodb-atlas-local` in Docker (not hosted Atlas), `claude-sonnet-5-5`, and the local hashed embedder (no Voyage key):
+
+| | |
+|---|---|
+| LLM calls, first setup (empty memory) | 6 (4 errors, all fixed by reasoning) |
+| LLM calls per setup, mean over 50 | 0.12 (setups 2 to 50: 0 each, 4 errors fixed by exact match) |
+| Full setup | first 2m 00s, median 1m 25s (slowest 10m 09s; wall time varies with apt and PyPI downloads) |
+| Resume after `kill -9` at `t_run_tests` | new work after 7.2 s (1.8 s process start and lease, 5.4 s re-checking 12 finished steps, 2.9 s of it rebuilding wheels for `t_system_package`); 15 s to finish |
+
+Before the lease change the same resume took 16.3 s: a killed runner's lease was waited out for its 10 s TTL. Now a holder on this host whose pid is gone is replaced at once.
+
+## Earlier benchmark (4 sequential hires)
 
 Four hires run one after another on a freshly reset Gitea, `acme-api` at c9d8d7f, between 15:08 and 15:29. Measured with `uv run python tests/acceptance/measure.py`, which reads only Atlas.
 
