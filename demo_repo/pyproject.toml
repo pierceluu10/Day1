@@ -6,6 +6,8 @@ requires-python = ">=3.12"
 dependencies = [
   "fastapi==0.162.5",
   "httpx==0.28.1",
+  # fastapi 0.162.5 leaves this unpinned and fails every request with 1.46.0 (get_logger TypeError)
+  "opentelemetry-api==1.45.3",
   "psycopg2==2.9.10",
   "pytest==8.3.4",
 ]
