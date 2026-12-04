@@ -54,9 +54,12 @@ class AtlasStore:
 
     # --- lease ----------------------------------------------------------------
 
-    def acquire_lease(self, hire: str, owner: str, ttl_s: float) -> bool:
+    def acquire_lease(self, hire: str, owner: str, ttl_s: float, dead_owner: str | None = None) -> bool:
+        """Free, expired, already ours, or held by `dead_owner`: a holder the caller knows is gone."""
         now = _now()
         free = {"$or": [{"lease_owner": owner}, {"lease_owner": None}, {"lease_expires_at": {"$lte": now}}]}
+        if dead_owner is not None:
+            free["$or"].append({"lease_owner": dead_owner})
         try:
             self._hires.find_one_and_update(
                 {"_id": hire, **free},
@@ -67,6 +70,10 @@ class AtlasStore:
             # The hire doc exists but the filter did not match: someone else holds a live lease.
             return False
         return True
+
+    def lease_owner(self, hire: str) -> str | None:
+        doc = self._hires.find_one({"_id": hire}, {"lease_owner": 1})
+        return doc.get("lease_owner") if doc else None
 
     def renew_lease(self, hire: str, owner: str, ttl_s: float) -> bool:
         doc = self._hires.find_one_and_update(
