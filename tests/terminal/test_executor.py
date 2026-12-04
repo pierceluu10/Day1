@@ -56,14 +56,16 @@ def test_ensure_container_reuses_the_running_laptop(executor):
     assert executor.exec("test -f /root/marker", COMMAND_TIMEOUT_S).ok
 
 
-def test_facts_on_an_empty_machine(executor):
+def test_facts_on_a_fresh_machine(executor):
     facts = executor.facts()
     print(facts)
     expected = {Machine.UBUNTU: ("ubuntu", "22.04", "apt"), Machine.ALPINE: ("alpine", "3.20", "apk")}
     family, version, package_manager = expected[executor.hire.machine]
     assert (facts.os_family, facts.package_manager) == (family, package_manager)
     assert facts.os_version.startswith(version)
-    assert "git" not in facts.tools and "ssh" not in facts.tools
+    # The ubuntu image is a company laptop with base tools preinstalled (infra/hire/ubuntu.Dockerfile); alpine is bare.
+    preinstalled = executor.hire.machine == Machine.UBUNTU
+    assert ("git" in facts.tools, "ssh" in facts.tools) == (preinstalled, preinstalled)
 
 
 ORPHAN_WAIT_S = 20.0
