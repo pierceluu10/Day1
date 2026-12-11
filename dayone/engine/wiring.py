@@ -12,6 +12,7 @@ from dayone.contracts import Hire, Machine, container_name
 from dayone.engine.runner import Parts, ResetParts
 from dayone.gitea import GiteaClient
 from dayone.llm.anthropic import AnthropicLLM
+from dayone.llm.hashed import HashedEmbedder
 from dayone.llm.voyage import VoyageEmbedder
 from dayone.memory.experience import ExperienceMemory
 from dayone.steps import STEPS
@@ -37,7 +38,8 @@ def open_parts(settings: Settings, store: AtlasStore, hire: Hire) -> Iterator[Pa
     events = AtlasEventBus(store.db, hire)
     try:
         gitea = GiteaClient(settings)
-        memory = ExperienceMemory(store.db, AnthropicLLM(settings), VoyageEmbedder(settings), events, gitea, settings)
+        embedder = VoyageEmbedder(settings) if settings.voyage_api_key else HashedEmbedder(settings)
+        memory = ExperienceMemory(store.db, AnthropicLLM(settings), embedder, events, gitea, settings)
         memory.ensure_indexes()
         browser = PlaywrightSession(hire, settings, events, memory)
         try:

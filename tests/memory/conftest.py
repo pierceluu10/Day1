@@ -13,6 +13,7 @@ from pymongo import MongoClient
 from dayone.config import settings
 from dayone.contracts import EventType
 from dayone.llm.anthropic import AnthropicLLM
+from dayone.llm.hashed import HashedEmbedder
 from dayone.llm.voyage import VoyageEmbedder
 from dayone.memory.experience import EXPERIENCES, VECTOR_INDEX, ExperienceMemory
 
@@ -74,6 +75,9 @@ def database():
 
 @pytest.fixture(scope="session")
 def embedder():
+    if not settings().voyage_api_key:
+        yield HashedEmbedder(settings())  # as the engine wires it without a key
+        return
     embedder = VoyageEmbedder(settings())
     yield embedder
     embedder.close()

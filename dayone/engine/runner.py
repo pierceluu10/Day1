@@ -60,7 +60,8 @@ log = logging.getLogger(__name__)
 LEASE_TTL_S = 10.0
 LEASE_RENEW_S = 3.0
 LEASE_POLL_S = 1.0
-# A runner killed with -9 never releases its lease, so acquiring waits out one TTL before refusing.
+# A runner killed with -9 never releases its lease. One on this host is seen dead at once and its lease taken over;
+# one elsewhere cannot be probed, so acquiring waits out one TTL before refusing.
 LEASE_WAIT_S = LEASE_TTL_S + LEASE_POLL_S
 MAX_PASSES = 5  # reconcile + confirm passes before giving up on checks that keep regressing
 MAX_DRIFT_RESTARTS = 5  # restarts from t_clone within one pass before giving up on a moving branch
@@ -115,6 +116,25 @@ class ResetParts:
     remove_browser_profile: Callable[[str], None]  # the saved sign-in would otherwise pass b_sign_in unrun
 
 
+def lease_owner_id(pid: int) -> str:
+    return f"{socket.gethostname()}:{pid}:{uuid.uuid4().hex[:8]}"
+
+
+def is_dead_local_owner(owner: str) -> bool:
+    """A lease_owner_id whose process ran on this host and no longer exists.
+    shortcut: a pid reused by an unrelated process reads as alive, so that lease is waited out as before."""
+    parts = owner.rsplit(":", 2)
+    if len(parts) != 3 or parts[0] != socket.gethostname() or not parts[1].isdigit():
+        return False
+    try:
+        os.kill(int(parts[1]), 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:  # alive, another user's
+        pass
+    return False
+
+
 class Lease:
     """Held for a whole run; a background thread renews it, and `ensure()` stops the loop if it was lost."""
 
@@ -122,14 +142,14 @@ class Lease:
         self._store = store
         self._hire = hire
         self._wait_s = wait_s
-        self.owner = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        self.owner = lease_owner_id(os.getpid())
         self._stop = threading.Event()
         self._lost = threading.Event()
         self._renewer = threading.Thread(target=self._renew_loop, name=f"lease-{hire}", daemon=True)
 
     def __enter__(self) -> Lease:
         deadline = time.monotonic() + self._wait_s
-        while not self._store.acquire_lease(self._hire, self.owner, LEASE_TTL_S):
+        while not self._store.acquire_lease(self._hire, self.owner, LEASE_TTL_S, self._dead_holder()):
             if time.monotonic() >= deadline:
                 raise LeaseHeld(f"another runner holds the lease for {self._hire}")
             log.info("lease for %s is held; waiting for it to be released or expire", self._hire)
@@ -144,6 +164,10 @@ class Lease:
         self._renewer.join()
         if not self._lost.is_set():
             self._store.release_lease(self._hire, self.owner)
+
+    def _dead_holder(self) -> str | None:
+        holder = self._store.lease_owner(self._hire)
+        return holder if holder is not None and is_dead_local_owner(holder) else None
 
     def ensure(self) -> None:
         if self._lost.is_set():

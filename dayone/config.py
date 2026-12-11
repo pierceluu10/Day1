@@ -32,7 +32,7 @@ class Settings:
     anthropic_api_key: str = field(repr=False)
     llm_model: str
     llm_timeout_s: float
-    voyage_api_key: str = field(repr=False)
+    voyage_api_key: str = field(repr=False)  # empty: embed locally with dayone.llm.hashed
     embedding_base_url: str
     embedding_model: str
     embedding_dimensions: int
@@ -55,7 +55,7 @@ def settings() -> Settings:
         anthropic_api_key=_required("ANTHROPIC_API_KEY"),
         llm_model=_required("LLM_MODEL"),
         llm_timeout_s=float(_required("LLM_TIMEOUT_SECONDS")),
-        voyage_api_key=_required("VOYAGE_API_KEY"),
+        voyage_api_key=os.environ.get("VOYAGE_API_KEY", ""),
         embedding_base_url=_required("EMBEDDING_BASE_URL"),
         embedding_model=_required("EMBEDDING_MODEL"),
         embedding_dimensions=int(_required("EMBEDDING_DIMENSIONS")),
